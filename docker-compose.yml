@@ -1,0 +1,28 @@
+services:
+  checkindeck:
+    build:
+      context: .
+    image: checkindeck/server:1.0.0
+    container_name: checkindeck
+    restart: unless-stopped
+    ports:
+      - "${PANEL_PORT:-8787}:8000"
+    environment:
+      PANEL_PASSWORD: "${PANEL_PASSWORD:?请复制 .env.example 为 .env 并设置 PANEL_PASSWORD}"
+      TZ: Asia/Shanghai
+      DAILY_DATA_DIR: /data
+      RUN_TIMEOUT: "${RUN_TIMEOUT:-900}"
+      CATCHUP_WINDOW_MINUTES: "${CATCHUP_WINDOW_MINUTES:-360}"
+      CATCHUP_SWEEP_SECONDS: "${CATCHUP_SWEEP_SECONDS:-300}"
+    volumes:
+      - checkindeck_data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+volumes:
+  checkindeck_data:
+    name: checkindeck_data

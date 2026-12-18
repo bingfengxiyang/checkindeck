@@ -1,0 +1,922 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CheckinDeck · 自托管签到控制台</title>
+<style>
+  :root{
+    --bg:#0a0f1e; --bg2:#0e1528; --panel:#111a30; --panel2:#17223c;
+    --line:rgba(148,163,184,.16); --line2:rgba(148,163,184,.3);
+    --text:#e6ecf8; --muted:#8b9ab8; --dim:#64748b;
+    --accent:#5b8cff; --accent2:#22d3ee; --ok:#34d399; --warn:#fbbf24; --bad:#f87171;
+    --radius:16px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    background:
+      radial-gradient(900px 500px at 85% -10%, rgba(91,140,255,.16), transparent 60%),
+      radial-gradient(700px 400px at -10% 20%, rgba(34,211,238,.10), transparent 55%),
+      var(--bg);
+    color:var(--text); min-height:100vh; font-size:14px; line-height:1.6;
+    -webkit-font-smoothing:antialiased;
+  }
+  .hidden{display:none !important}
+  .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+  button{font-family:inherit}
+  input,textarea,select{font-family:inherit}
+
+  /* ---------- login ---------- */
+  .login-wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
+  .login-card{
+    width:100%;max-width:400px;background:linear-gradient(180deg,var(--panel),var(--bg2));
+    border:1px solid var(--line);border-radius:20px;padding:34px 30px 28px;
+    box-shadow:0 24px 80px rgba(0,0,0,.45);
+  }
+  .brand-row{display:flex;align-items:center;gap:12px;margin-bottom:6px}
+  .logo{
+    width:38px;height:38px;border-radius:11px;flex:none;
+    background:linear-gradient(135deg,var(--accent),var(--accent2));
+    display:flex;align-items:center;justify-content:center;font-weight:800;color:#04101f;font-size:18px;
+    box-shadow:0 6px 20px rgba(91,140,255,.35);
+  }
+  .login-card h1{font-size:20px;margin:0;letter-spacing:.2px}
+  .login-card p.sub{color:var(--muted);margin:6px 0 22px;font-size:13px}
+  .login-card label{display:block;font-size:12px;color:var(--muted);margin-bottom:7px}
+  .login-card input{
+    width:100%;background:#0b1324;border:1px solid var(--line2);border-radius:10px;
+    color:var(--text);padding:11px 13px;font-size:14px;outline:none;
+  }
+  .login-card input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(91,140,255,.18)}
+  .login-err{color:var(--bad);font-size:12.5px;margin-top:10px;min-height:18px}
+  .btn-login{
+    width:100%;margin-top:14px;padding:11px;border-radius:10px;border:none;cursor:pointer;
+    background:linear-gradient(135deg,var(--accent),#3b6df6);color:#fff;font-size:14px;font-weight:600;
+  }
+  .btn-login:hover{filter:brightness(1.08)}
+  .btn-login:disabled{opacity:.6;cursor:default}
+
+  /* ---------- app / header ---------- */
+  .app{max-width:1160px;margin:0 auto;padding:22px 22px 56px}
+  .topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:22px}
+  .topbar-left{display:flex;align-items:center;gap:12px}
+  .topbar-left h1{font-size:18px;margin:0;font-weight:700;letter-spacing:.2px}
+  .topbar-left .tag{font-size:11.5px;color:var(--accent2);border:1px solid rgba(34,211,238,.35);border-radius:999px;padding:1px 9px;background:rgba(34,211,238,.08)}
+  .topbar-right{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+  .status-pill{display:inline-flex;align-items:center;gap:7px;font-size:12px;color:var(--muted);background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:5px 12px}
+  .status-pill .dot{width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 3px rgba(52,211,153,.15)}
+  .status-pill.off .dot{background:var(--bad);box-shadow:0 0 0 3px rgba(248,113,113,.15)}
+
+  .btn{
+    border:1px solid var(--line2);background:var(--panel);color:var(--text);
+    padding:7px 13px;border-radius:9px;font-size:12.5px;cursor:pointer;transition:.15s;
+    display:inline-flex;align-items:center;gap:6px;white-space:nowrap;
+  }
+  .btn:hover{background:var(--panel2);border-color:rgba(148,163,184,.45)}
+  .btn:disabled{opacity:.45;cursor:not-allowed}
+  .btn.primary{background:linear-gradient(135deg,var(--accent),#3b6df6);border-color:transparent;color:#fff;font-weight:600}
+  .btn.primary:hover{filter:brightness(1.08)}
+  .btn.danger{color:#fecaca;border-color:rgba(248,113,113,.3)}
+  .btn.danger:hover{background:rgba(248,113,113,.12)}
+  .btn.tiny{padding:3px 9px;font-size:12px;border-radius:7px}
+  .icon-btn{background:none;border:none;color:var(--muted);cursor:pointer;font-size:16px;padding:4px 8px;border-radius:8px}
+  .icon-btn:hover{color:var(--text);background:rgba(148,163,184,.12)}
+
+  /* ---------- cards ---------- */
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:16px;margin-bottom:20px}
+  .card{
+    background:linear-gradient(180deg,rgba(23,34,60,.9),rgba(15,23,42,.9));
+    border:1px solid var(--line);border-radius:var(--radius);padding:18px 18px 16px;
+    display:flex;flex-direction:column;gap:12px;position:relative;overflow:hidden;
+  }
+  .card::before{content:"";position:absolute;left:0;top:0;height:3px;width:100%;background:linear-gradient(90deg,var(--pcolor,var(--accent)),transparent 80%);opacity:.85}
+  .card-top{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+  .card-title{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}
+  .card-title h3{margin:0;font-size:15.5px;font-weight:700}
+  .pdot{width:9px;height:9px;border-radius:50%;background:var(--pcolor,var(--accent));box-shadow:0 0 0 3px color-mix(in srgb,var(--pcolor,var(--accent)) 22%, transparent)}
+  .badge{font-size:11.5px;color:var(--muted);background:rgba(148,163,184,.12);border:1px solid var(--line);border-radius:999px;padding:1px 9px}
+  .run-state{font-size:11.5px;border-radius:999px;padding:2px 9px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+  .run-state.running{color:#bfdbfe;border-color:rgba(91,140,255,.5);background:rgba(91,140,255,.14)}
+  .run-state.success{color:#a7f3d0;border-color:rgba(52,211,153,.45);background:rgba(52,211,153,.10)}
+  .run-state.failed{color:#fecaca;border-color:rgba(248,113,113,.45);background:rgba(248,113,113,.10)}
+  .run-state.skipped,.run-state.timeout,.run-state.partial{color:#fde68a;border-color:rgba(251,191,36,.4);background:rgba(251,191,36,.08)}
+  .run-state.partial{color:#fed7aa;border-color:rgba(251,146,60,.45);background:rgba(251,146,60,.10)}
+
+  .meta{display:flex;flex-direction:column;gap:7px;font-size:12.5px}
+  .meta-row{display:flex;align-items:baseline;gap:9px;min-height:20px}
+  .meta-k{color:var(--dim);flex:none;width:58px}
+  .meta-v{color:var(--text);min-width:0;word-break:break-word}
+  .meta-v.muted{color:var(--muted)}
+  .chip{display:inline-block;font-size:11.5px;padding:1px 7px;border-radius:6px;background:rgba(91,140,255,.12);border:1px solid rgba(91,140,255,.25);color:#c7d7ff;margin:1px 3px 1px 0;font-variant-numeric:tabular-nums}
+  .chip.off{background:rgba(148,163,184,.08);border-color:var(--line);color:var(--dim);text-decoration:line-through}
+  .card-actions{display:flex;gap:8px;margin-top:auto;padding-top:8px;border-top:1px dashed var(--line)}
+  .card-actions .btn{flex:1;justify-content:center}
+
+  /* ---------- runs ---------- */
+  .panel{background:linear-gradient(180deg,rgba(23,34,60,.72),rgba(15,23,42,.72));border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+  .panel-head{display:flex;align-items:center;justify-content:space-between;padding:15px 18px;border-bottom:1px solid var(--line)}
+  .panel-head h2{margin:0;font-size:14.5px;font-weight:700;letter-spacing:.2px}
+  .panel-head .sub{color:var(--dim);font-size:12px;margin-left:8px;font-weight:400}
+  .runs-empty{padding:34px 18px;text-align:center;color:var(--dim);font-size:13px}
+  .run-row{display:flex;align-items:center;gap:12px;padding:11px 18px;border-bottom:1px solid rgba(148,163,184,.08);flex-wrap:wrap}
+  .run-row:last-child{border-bottom:none}
+  .run-row:hover{background:rgba(148,163,184,.04)}
+  .run-left{display:flex;align-items:center;gap:9px;min-width:190px}
+  .run-left b{font-size:13px;font-weight:600}
+  .run-left .trig{font-size:11px;color:var(--dim);border:1px solid var(--line);border-radius:5px;padding:0 5px}
+  .run-mid{color:var(--muted);font-size:12px;flex:1;min-width:170px}
+  .pill{font-size:11.5px;border-radius:999px;padding:1px 9px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+  .pill.success{color:#a7f3d0;border-color:rgba(52,211,153,.45);background:rgba(52,211,153,.1)}
+  .pill.failed{color:#fecaca;border-color:rgba(248,113,113,.45);background:rgba(248,113,113,.1)}
+  .pill.running{color:#bfdbfe;border-color:rgba(91,140,255,.5);background:rgba(91,140,255,.14)}
+  .pill.skipped,.pill.timeout{color:#fde68a;border-color:rgba(251,191,36,.4);background:rgba(251,191,36,.08)}
+  .pill.partial{color:#fed7aa;border-color:rgba(251,146,60,.45);background:rgba(251,146,60,.10)}
+
+  /* ---------- modal ---------- */
+  #modal-root{position:fixed;inset:0;z-index:50;display:none}
+  #modal-root.open{display:block}
+  .modal-mask{position:absolute;inset:0;background:rgba(3,7,18,.72);backdrop-filter:blur(3px);display:flex;align-items:flex-start;justify-content:center;padding:36px 16px;overflow:auto}
+  .modal{
+    width:100%;max-width:600px;background:linear-gradient(180deg,#131d35,#0f172a);
+    border:1px solid var(--line2);border-radius:18px;box-shadow:0 30px 90px rgba(0,0,0,.55);
+    animation:pop .16s ease-out;
+  }
+  .modal.wide{max-width:780px}
+  @keyframes pop{from{transform:translateY(8px) scale(.985);opacity:.6}to{transform:none;opacity:1}}
+  .modal-head{display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid var(--line)}
+  .modal-head h3{margin:0;font-size:15.5px}
+  .modal-body{padding:18px 20px 20px;display:flex;flex-direction:column;gap:20px}
+  .sec{display:flex;flex-direction:column;gap:9px}
+  .sec-title{font-size:12.5px;font-weight:700;color:#cbd5e1;letter-spacing:.4px;display:flex;align-items:center;gap:7px}
+  .hint{margin:0;color:var(--dim);font-size:12px;line-height:1.65}
+  textarea,input[type=text],input[type=password],input[type=number],select{
+    width:100%;background:#0a1222;border:1px solid var(--line2);border-radius:10px;color:var(--text);
+    padding:9px 11px;font-size:13px;outline:none;
+  }
+  textarea{min-height:92px;resize:vertical;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;line-height:1.55;font-size:12.5px}
+  textarea:focus,input:focus,select:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(91,140,255,.15)}
+  .row{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+  .row.end{justify-content:flex-end}
+  .form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:11px}
+  .field{display:flex;flex-direction:column;gap:5px}
+  .field label{font-size:12px;color:var(--muted)}
+  .acc-list{display:flex;flex-direction:column;gap:8px}
+  .acc-item{display:flex;align-items:center;justify-content:space-between;gap:10px;background:rgba(148,163,184,.05);border:1px solid var(--line);border-radius:11px;padding:9px 12px}
+  .acc-main{min-width:0;display:flex;flex-direction:column;gap:2px}
+  .acc-main .k{font-size:13px;font-weight:600;word-break:break-all}
+  .acc-main .s{font-size:11.5px;color:var(--muted);word-break:break-all}
+  .empty-box{border:1px dashed var(--line2);border-radius:11px;padding:14px;text-align:center;color:var(--dim);font-size:12.5px}
+  .import-result{border:1px solid var(--line);border-radius:11px;padding:11px 12px;background:rgba(52,211,153,.05);display:none;flex-direction:column;gap:8px;font-size:12.5px}
+  .import-result.show{display:flex}
+  .import-result.err{background:rgba(248,113,113,.07);border-color:rgba(248,113,113,.35);color:#fecaca}
+  .warn-line{color:#fde68a;font-size:12px}
+  .radio{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;color:var(--muted);cursor:pointer}
+  .radio input{accent-color:var(--accent)}
+  .sched-row{display:flex;align-items:flex-start;gap:10px;flex-wrap:wrap}
+  .sched-row .pname{width:104px;font-size:13px;flex:none;padding-top:5px}
+  .sched-row .sched-editor{flex:1;min-width:240px;display:flex;flex-direction:column;gap:7px}
+  .time-chips{display:flex;flex-wrap:wrap;gap:6px;min-height:24px;align-items:center}
+  .time-chip{display:inline-flex;align-items:center;gap:3px;font-size:12px;font-variant-numeric:tabular-nums;padding:2px 4px 2px 9px;border-radius:7px;background:rgba(91,140,255,.12);border:1px solid rgba(91,140,255,.28);color:#c7d7ff}
+  .time-chip button{border:none;background:transparent;color:#93a7d8;cursor:pointer;font-size:13px;line-height:1;padding:2px 4px;border-radius:5px}
+  .time-chip button:hover{color:#fff;background:rgba(248,113,113,.35)}
+  .sched-add{display:flex;gap:7px;align-items:center}
+  .sched-add input[type=time]{width:118px;background:#0a1222;border:1px solid var(--line2);border-radius:9px;color:var(--text);padding:6px 8px;font-size:12.5px;color-scheme:dark;outline:none}
+  .sched-add input[type=time]:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(91,140,255,.15)}
+  label.switch{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted);cursor:pointer;user-select:none}
+  label.switch input{accent-color:var(--accent);width:15px;height:15px}
+  pre.log{
+    margin:0;background:#070d1a;border:1px solid var(--line);border-radius:12px;padding:14px;
+    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:1.6;
+    color:#cbd5e1;max-height:56vh;overflow:auto;white-space:pre-wrap;word-break:break-word;
+  }
+  .log-meta{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .toast-root{position:fixed;right:18px;bottom:18px;z-index:80;display:flex;flex-direction:column;gap:9px}
+  .toast{
+    background:#16213a;border:1px solid var(--line2);border-left:3px solid var(--ok);border-radius:10px;
+    padding:10px 14px;font-size:13px;color:var(--text);box-shadow:0 12px 40px rgba(0,0,0,.4);
+    max-width:340px;animation:slidein .18s ease-out;transition:opacity .25s, transform .25s;
+  }
+  .toast.err{border-left-color:var(--bad)}
+  .toast.out{opacity:0;transform:translateY(4px)}
+  @keyframes slidein{from{transform:translateY(8px);opacity:0}to{transform:none;opacity:1}}
+  .foot{color:var(--dim);font-size:11.5px;text-align:center;margin-top:18px}
+  @media (max-width:560px){
+    .app{padding:16px 12px 44px}
+    .modal-mask{padding:16px 8px}
+    .meta-k{width:52px}
+  }
+</style>
+</head>
+<body>
+
+<div id="login-view" class="login-wrap hidden">
+  <form class="login-card" id="login-form" autocomplete="off">
+    <div class="brand-row">
+      <div class="logo">D</div>
+      <h1>CheckinDeck 控制台</h1>
+    </div>
+    <p class="sub">自托管多平台每日自动签到面板 · 请输入面板密码</p>
+    <label for="login-password">面板密码</label>
+    <input id="login-password" type="password" placeholder="PANEL_PASSWORD" autocomplete="current-password" autofocus>
+    <div class="login-err" id="login-err"></div>
+    <button class="btn-login" id="login-submit" type="submit">进入面板</button>
+  </form>
+</div>
+
+<div id="app-view" class="app hidden">
+  <div class="topbar">
+    <div class="topbar-left">
+      <div class="logo">D</div>
+      <h1>CheckinDeck 自托管控制台</h1>
+      <span class="tag">Docker · 本机调度</span>
+    </div>
+    <div class="topbar-right">
+      <span class="status-pill" id="sched-pill"><span class="dot"></span><span id="sched-text">调度器</span></span>
+      <button class="btn primary" id="btn-run-all">立即运行全部</button>
+      <button class="btn" id="btn-settings">设置</button>
+      <button class="btn" id="btn-logout">退出</button>
+    </div>
+  </div>
+
+  <div class="grid" id="platform-grid"></div>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>运行记录 <span class="sub" id="runs-sub"></span></h2>
+      <button class="btn tiny" id="btn-refresh">刷新</button>
+    </div>
+    <div id="runs-list"></div>
+  </section>
+
+  <div class="foot" id="foot">CheckinDeck 自托管版 · 仅供本人已授权账号使用</div>
+</div>
+
+<div id="modal-root"></div>
+<div class="toast-root" id="toast-root"></div>
+
+<script>
+(function(){
+  "use strict";
+
+  const PLATFORM_IDS = ["workbuddy", "qoder", "trae", "codearts"];
+  const PLATFORMS = {
+    workbuddy: {
+      label: "WorkBuddy",
+      color: "#a78bfa",
+      keyName: "phone",
+      pasteHint: "粘贴修复版 cmd 输出的「手机号:AT:RT」一行（如 13800138000:eyJ...:eyJ...）；也支持 JSON。",
+      importPlaceholder: "13800138000:eyJhbGciOi...（AT）:eyJhbGciOi...（RT）",
+      fields: [
+        { key: "phone", label: "手机号", required: true, placeholder: "如 13800138000" },
+        { key: "access_token", label: "Access Token（AT）", secret: true, required: true, placeholder: "eyJ..." },
+        { key: "refresh_token", label: "Refresh Token（RT）", secret: true, required: true, placeholder: "eyJ..." }
+      ],
+      summary: function(a){
+        return "AT " + mask(a.access_token) + " · RT " + mask(a.refresh_token);
+      }
+    },
+    qoder: {
+      label: "Qoder CN",
+      color: "#38bdf8",
+      keyName: "phone",
+      pasteHint: "粘贴 cmd [2] Qoder CN 输出的「手机号:AT:RT」（AT 以 dt- 开头，RT 以 drt- 开头）。",
+      importPlaceholder: "13800138000:dt-...:drt-...",
+      fields: [
+        { key: "phone", label: "手机号", required: true, placeholder: "如 13800138000" },
+        { key: "access_token", label: "Access Token（dt-...）", secret: true, required: true, placeholder: "dt-..." },
+        { key: "refresh_token", label: "Refresh Token（drt-...）", secret: true, required: true, placeholder: "drt-..." }
+      ],
+      summary: function(a){
+        return "AT " + mask(a.access_token) + " · RT " + mask(a.refresh_token);
+      }
+    },
+    trae: {
+      label: "TRAE CN",
+      color: "#34d399",
+      keyName: "uid",
+      pasteHint: "粘贴 cmd [3] TRAE CN 输出的「UID:AT:RT:DeviceID:ReqSource」一行或 JSON 数组。",
+      importPlaceholder: "123456789:eyJhbGciOi...:eyJhbGciOi...:123456789012345:1",
+      fields: [
+        { key: "uid", label: "UID", required: true, placeholder: "账号 UID" },
+        { key: "accessToken", label: "Access Token", secret: true, required: true, placeholder: "eyJ..." },
+        { key: "refreshToken", label: "Refresh Token", secret: true, required: true, placeholder: "eyJ..." },
+        { key: "deviceId", label: "Device ID", required: true, placeholder: "12-20 位真实设备号" },
+        { key: "req_source", label: "客户端类型", type: "select", options: [{value:"1",label:"1 · TRAE CN"},{value:"2",label:"2 · SOLO CN"}] }
+      ],
+      summary: function(a){
+        return "device " + esc(a.deviceId || "") + " · req_source " + esc(String(a.req_source || "")) + " · AT " + mask(a.accessToken) + " · RT " + mask(a.refreshToken);
+      }
+    },
+    codearts: {
+      label: "华为云码道",
+      color: "#fb7185",
+      keyName: "ak",
+      pasteHint: "粘贴 cmd [4] 华为云码道输出的 JSON 数组：[{\"ak\":\"...\",\"sk\":\"...\"}]，也支持每行 ak:sk。",
+      importPlaceholder: "[{\"ak\":\"your-ak\",\"sk\":\"your-sk\"}]",
+      fields: [
+        { key: "ak", label: "Access Key（AK）", required: true, placeholder: "AK" },
+        { key: "sk", label: "Secret Key（SK）", secret: true, required: true, placeholder: "SK" }
+      ],
+      summary: function(a){
+        return "SK " + mask(a.sk);
+      }
+    }
+  };
+
+  const state = { loggedIn: false, config: null, overview: null, runs: [], parsed: null, parsedPlatform: null, modal: null, modalPlatform: null, knownRunIds: null };
+
+  // ------------------------------------------------------------ helpers
+  function $(id){ return document.getElementById(id); }
+  function esc(v){
+    return String(v == null ? "" : v)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+  function mask(v){
+    if (!v) return "（空）";
+    const s = String(v);
+    if (s.length <= 16) return s.slice(0, 3) + "···" + s.slice(-2);
+    return s.slice(0, 8) + "···" + s.slice(-6);
+  }
+  function fmtTs(iso){
+    if (!iso) return "—";
+    // 服务端已带 +08:00 时区，直接截取展示（北京时间）
+    return String(iso).replace("T", " ").slice(5, 16);
+  }
+  function fmtDur(ms){
+    if (ms == null) return "";
+    if (ms < 1000) return ms + "ms";
+    if (ms < 60000) return (ms / 1000).toFixed(1) + "s";
+    return Math.floor(ms / 60000) + "m" + Math.round((ms % 60000) / 1000) + "s";
+  }
+  const STATUS_TEXT = { success: "成功", partial: "部分完成", failed: "失败", running: "运行中", skipped: "已跳过", timeout: "超时" };
+  function statusText(s){ return STATUS_TEXT[s] || s || "未知"; }
+  function triggerText(t){
+    return t === "schedule" ? "定时" : (t === "catchup" ? "补跑" : (t === "manual" ? "手动" : (t || "手动")));
+  }
+
+  function toast(msg, kind){
+    const root = $("toast-root");
+    const el = document.createElement("div");
+    el.className = "toast" + (kind === "err" ? " err" : "");
+    el.textContent = msg;
+    root.appendChild(el);
+    setTimeout(function(){
+      el.classList.add("out");
+      setTimeout(function(){ el.remove(); }, 280);
+    }, 3600);
+  }
+
+  async function api(path, opts){
+    opts = opts || {};
+    const init = { method: opts.method || "GET", headers: {} };
+    if (opts.body !== undefined){ init.headers["Content-Type"] = "application/json"; init.body = JSON.stringify(opts.body); }
+    let res;
+    try { res = await fetch(path, init); }
+    catch (e) { throw new Error("网络请求失败，请检查服务是否运行"); }
+    if (res.status === 401){
+      if (path !== "/api/login"){ showLogin(); }
+      const err = new Error("unauthorized"); err.unauthorized = true; throw err;
+    }
+    let data = null;
+    try { data = await res.json(); } catch (e) { /* ignore */ }
+    if (!res.ok){
+      const detail = data && (typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail || data));
+      throw new Error(detail || ("请求失败（HTTP " + res.status + "）"));
+    }
+    return data;
+  }
+
+  // ------------------------------------------------------------ login / boot
+  function showLogin(){
+    state.loggedIn = false;
+    $("app-view").classList.add("hidden");
+    $("login-view").classList.remove("hidden");
+    $("login-password").value = "";
+    $("login-password").focus();
+  }
+  function showApp(){
+    state.loggedIn = true;
+    $("login-view").classList.add("hidden");
+    $("app-view").classList.remove("hidden");
+  }
+
+  $("login-form").addEventListener("submit", async function(ev){
+    ev.preventDefault();
+    const btn = $("login-submit");
+    const errEl = $("login-err");
+    errEl.textContent = "";
+    const password = $("login-password").value;
+    if (!password){ errEl.textContent = "请输入密码"; return; }
+    btn.disabled = true; btn.textContent = "验证中…";
+    try {
+      await api("/api/login", { method: "POST", body: { password } });
+      await loadAll();
+      showApp();
+    } catch (e) {
+      errEl.textContent = e.message === "unauthorized" ? "密码错误" : e.message;
+    } finally {
+      btn.disabled = false; btn.textContent = "进入面板";
+    }
+  });
+
+  $("btn-logout").addEventListener("click", async function(){
+    try { await api("/api/logout", { method: "POST", body: {} }); } catch (e) {}
+    showLogin();
+  });
+
+  async function loadAll(){
+    const results = await Promise.all([
+      api("/api/config"),
+      api("/api/overview"),
+      api("/api/runs?limit=50")
+    ]);
+    state.config = results[0];
+    state.overview = results[1];
+    state.runs = results[2].runs || [];
+    state.knownRunIds = new Set(state.runs.map(function(r){ return r.id; }));
+    renderHeader();
+    renderCards();
+    renderRuns();
+  }
+
+  async function poll(){
+    if (!state.loggedIn) return;
+    try {
+      const results = await Promise.all([
+        api("/api/overview"),
+        api("/api/runs?limit=50")
+      ]);
+      state.overview = results[0];
+      state.runs = results[1].runs || [];
+      renderHeader();
+      renderCards();
+      renderRuns();
+    } catch (e) { /* 网络抖动忽略 */ }
+  }
+
+  // ------------------------------------------------------------ render
+  function renderHeader(){
+    const ov = state.overview;
+    const pill = $("sched-pill");
+    if (ov && ov.scheduler_running){
+      pill.classList.remove("off");
+      $("sched-text").textContent = "调度器运行中";
+    } else {
+      pill.classList.add("off");
+      $("sched-text").textContent = "调度器未运行";
+    }
+    const runningCount = state.runs.filter(function(r){ return r.status === "running"; }).length;
+    $("runs-sub").textContent = runningCount ? (runningCount + " 个任务运行中") : "";
+    if (ov && ov.server_time) $("foot").textContent = "CheckinDeck 自托管版 · 服务器时间 " + fmtTs(ov.server_time) + "（北京时间）";
+  }
+
+  function nextRunOf(ovp){
+    if (!ovp || !ovp.jobs || !ovp.jobs.length) return null;
+    let best = null;
+    for (const job of ovp.jobs){
+      if (!job.next_run) continue;
+      if (!best || job.next_run < best) best = job.next_run;
+    }
+    return best;
+  }
+
+  function renderCards(){
+    const grid = $("platform-grid");
+    if (!state.config || !state.overview) return;
+    let html = "";
+    for (const p of PLATFORM_IDS){
+      const meta = PLATFORMS[p];
+      const ovp = state.overview.platforms[p] || {};
+      const accounts = state.config.accounts[p] || [];
+      const sched = (state.overview.platforms[p] && state.overview.platforms[p].schedule) || (state.config.schedule[p]) || { enabled: false, times: [] };
+      const last = ovp.last_run;
+      const running = !!ovp.running || (last && last.status === "running");
+      const timesHtml = (sched.times && sched.times.length)
+        ? sched.times.map(function(t){ return '<span class="chip' + (sched.enabled ? "" : " off") + '">' + esc(t) + "</span>"; }).join("")
+        : '<span class="muted">未设置</span>';
+      const nextRun = (sched.enabled && ovp.jobs) ? nextRunOf(ovp) : null;
+      const lastHtml = last
+        ? '<span class="run-state ' + esc(last.status) + '">' + esc(statusText(last.status)) + '</span> <span class="muted">' + esc(fmtTs(last.started_at)) + " · " + esc(triggerText(last.trigger)) + (last.duration_ms != null ? " · " + esc(fmtDur(last.duration_ms)) : "") + "</span>"
+        : '<span class="muted">暂无运行记录</span>';
+      const disabledRun = (!accounts.length || running) ? " disabled" : "";
+      html += '' +
+        '<div class="card" style="--pcolor:' + meta.color + '">' +
+          '<div class="card-top">' +
+            '<div class="card-title"><span class="pdot"></span><h3>' + esc(meta.label) + '</h3>' +
+              '<span class="badge">' + accounts.length + ' 个账号</span></div>' +
+            (running ? '<span class="run-state running">运行中…</span>' :
+              (last ? '<span class="run-state ' + esc(last.status) + '">上次' + esc(statusText(last.status)) + "</span>" : "")) +
+          '</div>' +
+          '<div class="meta">' +
+            '<div class="meta-row"><span class="meta-k">定时</span><span class="meta-v">' + (sched.enabled ? timesHtml : '<span class="muted">已关闭定时</span>') + '</span></div>' +
+            '<div class="meta-row"><span class="meta-k">下次</span><span class="meta-v ' + (nextRun ? "" : "muted") + '">' + (nextRun ? esc(fmtTs(nextRun)) + "（北京时间）" : "—") + '</span></div>' +
+            '<div class="meta-row"><span class="meta-k">最近</span><span class="meta-v">' + lastHtml + '</span></div>' +
+            (ovp.state && ovp.state.exists
+              ? '<div class="meta-row"><span class="meta-k">状态</span><span class="meta-v muted">令牌状态已同步 · ' + esc(fmtTs(ovp.state.mtime)) + '</span></div>'
+              : '<div class="meta-row"><span class="meta-k">状态</span><span class="meta-v muted">尚未运行，暂无状态文件</span></div>') +
+          '</div>' +
+          '<div class="card-actions">' +
+            '<button class="btn primary" data-act="run" data-p="' + p + '"' + disabledRun + '>' + (running ? "运行中…" : "立即运行") + '</button>' +
+            '<button class="btn" data-act="accounts" data-p="' + p + '">管理账号</button>' +
+          '</div>' +
+        '</div>';
+    }
+    grid.innerHTML = html;
+  }
+
+  function renderRuns(){
+    const box = $("runs-list");
+    if (!state.runs.length){
+      box.innerHTML = '<div class="runs-empty">还没有运行记录。配置账号后点击「立即运行」试试。</div>';
+      return;
+    }
+    let html = "";
+    for (const run of state.runs){
+      const label = (PLATFORMS[run.platform] && PLATFORMS[run.platform].label) || run.platform;
+      html += '' +
+        '<div class="run-row">' +
+          '<div class="run-left"><span class="pill ' + esc(run.status) + '">' + esc(statusText(run.status)) + '</span>' +
+            '<b>' + esc(label) + '</b><span class="trig">' + esc(triggerText(run.trigger)) + '</span></div>' +
+          '<div class="run-mid">' + esc(fmtTs(run.started_at)) + (run.duration_ms != null ? " · 用时 " + esc(fmtDur(run.duration_ms)) : "") +
+            (run.summary ? " · " + esc(run.summary) : "") + '</div>' +
+          '<button class="btn tiny" data-act="log" data-id="' + esc(run.id) + '">查看日志</button>' +
+        '</div>';
+    }
+    box.innerHTML = html;
+  }
+
+  // ------------------------------------------------------------ modal base
+  function openModal(html, wide){
+    const root = $("modal-root");
+    root.innerHTML = '<div class="modal-mask"><div class="modal' + (wide ? " wide" : "") + '">' + html + '</div></div>';
+    root.classList.add("open");
+    const mask = root.querySelector(".modal-mask");
+    mask.addEventListener("mousedown", function(ev){
+      if (ev.target === mask) closeModal();
+    });
+  }
+  function closeModal(){
+    const root = $("modal-root");
+    root.classList.remove("open");
+    root.innerHTML = "";
+    state.modal = null;
+    state.modalPlatform = null;
+    state.parsed = null;
+    state.parsedPlatform = null;
+  }
+  document.addEventListener("keydown", function(ev){
+    if (ev.key === "Escape" && state.modal) closeModal();
+  });
+
+  // ------------------------------------------------------------ accounts modal
+  function accountSummary(platform, acc){
+    const meta = PLATFORMS[platform];
+    const key = acc[meta.keyName] || "（未知）";
+    return { key: key, sub: meta.summary(acc) };
+  }
+
+  function renderAccountsModal(platform){
+    const meta = PLATFORMS[platform];
+    const accounts = (state.config.accounts[platform] || []);
+    const listHtml = accounts.length
+      ? '<div class="acc-list">' + accounts.map(function(a, idx){
+          const s = accountSummary(platform, a);
+          return '<div class="acc-item"><div class="acc-main"><span class="k mono">' + esc(s.key) + '</span><span class="s">' + esc(s.sub) + '</span></div>' +
+            '<button class="btn tiny danger" data-del="' + idx + '">删除</button></div>';
+        }).join("") + '</div>'
+      : '<div class="empty-box">还没有账号，请用下方「粘贴导入」或「手动添加」。</div>';
+
+    const fieldsHtml = meta.fields.map(function(f){
+      if (f.type === "select"){
+        return '<div class="field"><label>' + esc(f.label) + '</label><select data-field="' + esc(f.key) + '">' +
+          f.options.map(function(o){ return '<option value="' + esc(o.value) + '">' + esc(o.label) + '</option>'; }).join("") +
+          '</select></div>';
+      }
+      return '<div class="field"><label>' + esc(f.label) + (f.required ? ' *' : '') + '</label>' +
+        '<input type="' + (f.secret ? "password" : "text") + '" data-field="' + esc(f.key) + '" placeholder="' + esc(f.placeholder || "") + '" autocomplete="off" spellcheck="false"></div>';
+    }).join("");
+
+    const html = '' +
+      '<div class="modal-head"><h3>管理账号 · ' + esc(meta.label) + '</h3><button class="icon-btn" data-modal-close="1">✕</button></div>' +
+      '<div class="modal-body">' +
+        '<div class="sec">' +
+          '<div class="sec-title">当前账号 <span class="badge">' + accounts.length + '</span></div>' +
+          listHtml +
+        '</div>' +
+        '<div class="sec">' +
+          '<div class="sec-title">粘贴导入（推荐）</div>' +
+          '<p class="hint">' + esc(meta.pasteHint) + '</p>' +
+          '<textarea id="imp-text" placeholder="' + esc(meta.importPlaceholder) + '" spellcheck="false"></textarea>' +
+          '<div class="row end"><button class="btn" id="btn-parse">解析</button></div>' +
+          '<div class="import-result" id="imp-result"></div>' +
+        '</div>' +
+        '<div class="sec">' +
+          '<div class="sec-title">手动添加</div>' +
+          '<div class="form-grid">' + fieldsHtml + '</div>' +
+          '<div class="row end"><button class="btn primary" id="btn-add-manual">添加到账号</button></div>' +
+        '</div>' +
+      '</div>';
+    openModal(html, true);
+    state.modal = "accounts";
+    state.modalPlatform = platform;
+    state.parsed = null;
+    state.parsedPlatform = platform;
+
+    const root = $("modal-root");
+
+    root.querySelectorAll("[data-modal-close]").forEach(function(el){
+      el.addEventListener("click", closeModal);
+    });
+
+    root.querySelectorAll("[data-del]").forEach(function(btn){
+      btn.addEventListener("click", async function(){
+        const idx = Number(btn.getAttribute("data-del"));
+        const next = (state.config.accounts[platform] || []).slice();
+        next.splice(idx, 1);
+        try {
+          await saveAccounts(platform, next);
+          toast("已删除该账号");
+          renderAccountsModal(platform);
+        } catch (e) { toast(e.message, "err"); }
+      });
+    });
+
+    root.querySelector("#btn-parse").addEventListener("click", async function(){
+      const text = root.querySelector("#imp-text").value;
+      const box = root.querySelector("#imp-result");
+      box.className = "import-result";
+      if (!text.trim()){
+        box.className = "import-result show err";
+        box.textContent = "请先粘贴要解析的内容";
+        return;
+      }
+      try {
+        const res = await api("/api/parse/" + platform, { method: "POST", body: { text: text } });
+        state.parsed = res.accounts || [];
+        state.parsedPlatform = platform;
+        let inner = '<div>解析成功：<b>' + state.parsed.length + '</b> 个账号</div>';
+        if (res.warnings && res.warnings.length){
+          inner += '<div class="warn-line">' + res.warnings.map(esc).join("<br>") + '</div>';
+        }
+        inner += '<div class="row"><label class="radio"><input type="radio" name="imp-mode" value="append" checked> 追加 / 覆盖同账号</label>' +
+          '<label class="radio"><input type="radio" name="imp-mode" value="replace"> 替换全部账号</label></div>' +
+          '<div class="row end"><button class="btn" id="btn-imp-cancel">取消</button><button class="btn primary" id="btn-imp-save">保存导入</button></div>';
+        box.className = "import-result show";
+        box.innerHTML = inner;
+        box.querySelector("#btn-imp-cancel").addEventListener("click", function(){
+          state.parsed = null; box.className = "import-result"; box.innerHTML = "";
+        });
+        box.querySelector("#btn-imp-save").addEventListener("click", async function(){
+          const mode = (box.querySelector('input[name="imp-mode"]:checked') || {}).value || "append";
+          const keyName = meta.keyName;
+          let list;
+          if (mode === "replace"){
+            list = state.parsed.slice();
+          } else {
+            const map = new Map();
+            (state.config.accounts[platform] || []).forEach(function(a){ map.set(a[keyName], a); });
+            state.parsed.forEach(function(a){ map.set(a[keyName], a); });
+            list = Array.from(map.values());
+          }
+          try {
+            await saveAccounts(platform, list);
+            toast("已保存 " + state.parsed.length + " 个账号");
+            renderAccountsModal(platform);
+          } catch (e) { toast(e.message, "err"); }
+        });
+      } catch (e) {
+        box.className = "import-result show err";
+        box.textContent = "解析失败：" + e.message;
+      }
+    });
+
+    root.querySelector("#btn-add-manual").addEventListener("click", async function(){
+      const acc = {};
+      meta.fields.forEach(function(f){
+        const el = root.querySelector('[data-field="' + f.key + '"]');
+        let v = el ? String(el.value || "").trim() : "";
+        if (!v && !f.required) return;
+        if (f.key === "req_source") v = Number(v);
+        acc[f.key] = v;
+      });
+      const keyName = meta.keyName;
+      const list = (state.config.accounts[platform] || []).slice();
+      const map = new Map(list.map(function(a){ return [a[keyName], a]; }));
+      map.set(acc[keyName], acc);
+      try {
+        await saveAccounts(platform, Array.from(map.values()));
+        toast("已添加账号");
+        renderAccountsModal(platform);
+      } catch (e) { toast(e.message, "err"); }
+    });
+  }
+
+  async function saveAccounts(platform, accounts){
+    await api("/api/accounts/" + platform, { method: "PUT", body: { accounts: accounts } });
+    const results = await Promise.all([api("/api/config"), api("/api/overview")]);
+    state.config = results[0];
+    state.overview = results[1];
+    renderHeader();
+    renderCards();
+  }
+
+  // ------------------------------------------------------------ settings modal
+  function openSettingsModal(){
+    const cfg = state.config;
+    const draft = {};
+    PLATFORM_IDS.forEach(function(p){
+      const s = cfg.schedule[p] || { enabled: false, times: [] };
+      draft[p] = { enabled: !!s.enabled, times: (s.times || []).slice() };
+    });
+    const catchupMin = cfg.catchup_window_minutes != null ? cfg.catchup_window_minutes : 360;
+    const catchupHint = catchupMin > 0
+      ? "容器停机或在定时点被占用而错过时，会在 " + (catchupMin >= 60 ? (catchupMin / 60) + " 小时" : catchupMin + " 分钟") + "内自动补跑最近一次（每个时段最多补一次）。"
+      : "漏跑自动补跑当前已关闭。";
+
+    function rowsHtml(){
+      return PLATFORM_IDS.map(function(p){
+        const d = draft[p];
+        const chips = d.times.length
+          ? d.times.map(function(t){
+              return '<span class="time-chip">' + esc(t) + '<button type="button" title="移除" data-sched-remove="' + p + '" data-time="' + esc(t) + '">×</button></span>';
+            }).join("")
+          : '<span class="muted" style="font-size:12px">未设置时间点</span>';
+        return '' +
+          '<div class="sched-row" data-sched-row="' + p + '">' +
+            '<label class="switch"><input type="checkbox" data-sched-enabled="' + p + '"' + (d.enabled ? " checked" : "") + '>' +
+              '<span class="pname">' + esc(PLATFORMS[p].label) + '</span></label>' +
+            '<div class="sched-editor">' +
+              '<div class="time-chips" data-sched-chips="' + p + '">' + chips + '</div>' +
+              '<div class="sched-add">' +
+                '<input type="time" step="60" data-sched-input="' + p + '" aria-label="添加时间点">' +
+                '<button type="button" class="btn tiny" data-sched-add="' + p + '">添加时间点</button>' +
+              '</div>' +
+            '</div>' +
+          '</div>';
+      }).join('<div style="height:2px"></div>');
+    }
+
+    const html = '' +
+      '<div class="modal-head"><h3>设置</h3><button class="icon-btn" data-modal-close="1">✕</button></div>' +
+      '<div class="modal-body">' +
+        '<div class="sec">' +
+          '<div class="sec-title">推送通知（可选）</div>' +
+          '<div class="field"><label>PushPlus Token（仅 WorkBuddy 报告使用，留空关闭推送）</label>' +
+            '<input type="password" id="set-pushplus" value="' + esc(cfg.pushplus_token || "") + '" placeholder="pushplus token" autocomplete="off"></div>' +
+        '</div>' +
+        '<div class="sec">' +
+          '<div class="sec-title">定时计划（时区 Asia/Shanghai，24 小时制）</div>' +
+          '<div id="sched-rows"></div>' +
+          '<p class="hint">每个平台可添加多个时间点（建议每天 2~4 个，如 <span class="mono">09:00、15:00</span> 互为兜底），重复时间自动去重；保存后立即重排调度，无需重启容器。' + esc(catchupHint) + '</p>' +
+        '</div>' +
+        '<div class="row end"><button class="btn" data-modal-close="1">取消</button><button class="btn primary" id="btn-save-settings">保存设置</button></div>' +
+      '</div>';
+    openModal(html, true);
+    state.modal = "settings";
+    const root = $("modal-root");
+    const rowsBox = root.querySelector("#sched-rows");
+    function renderRows(){
+      rowsBox.innerHTML = rowsHtml();
+    }
+    function addTime(p){
+      const input = rowsBox.querySelector('[data-sched-input="' + p + '"]');
+      const t = (input && input.value || "").trim();
+      if (!/^\d{2}:\d{2}$/.test(t)){ toast("请先选择时间（HH:MM）", "err"); return; }
+      if (draft[p].times.indexOf(t) === -1){
+        draft[p].times.push(t);
+        draft[p].times.sort();
+      }
+      renderRows();
+      const again = rowsBox.querySelector('[data-sched-input="' + p + '"]');
+      if (again){ again.value = t; again.focus(); }
+    }
+    renderRows();
+    root.querySelectorAll("[data-modal-close]").forEach(function(el){ el.addEventListener("click", closeModal); });
+    rowsBox.addEventListener("change", function(ev){
+      const cb = ev.target.closest("[data-sched-enabled]");
+      if (cb){ draft[cb.getAttribute("data-sched-enabled")].enabled = cb.checked; }
+    });
+    rowsBox.addEventListener("click", function(ev){
+      const rm = ev.target.closest("[data-sched-remove]");
+      if (rm){
+        const p = rm.getAttribute("data-sched-remove");
+        const t = rm.getAttribute("data-time");
+        draft[p].times = draft[p].times.filter(function(x){ return x !== t; });
+        renderRows();
+        return;
+      }
+      const add = ev.target.closest("[data-sched-add]");
+      if (add){ addTime(add.getAttribute("data-sched-add")); }
+    });
+    rowsBox.addEventListener("keydown", function(ev){
+      if (ev.key === "Enter"){
+        const input = ev.target.closest("[data-sched-input]");
+        if (input){ ev.preventDefault(); addTime(input.getAttribute("data-sched-input")); }
+      }
+    });
+    root.querySelector("#btn-save-settings").addEventListener("click", async function(){
+      const schedule = {};
+      PLATFORM_IDS.forEach(function(p){
+        schedule[p] = { enabled: draft[p].enabled, times: draft[p].times.slice() };
+      });
+      const pushplus = root.querySelector("#set-pushplus").value.trim();
+      try {
+        await api("/api/settings", { method: "PUT", body: { pushplus_token: pushplus, schedule: schedule } });
+        toast("设置已保存，调度已更新");
+        closeModal();
+        await loadAll();
+      } catch (e) { toast(e.message, "err"); }
+    });
+  }
+
+  // ------------------------------------------------------------ log modal
+  async function openLogModal(runId){
+    const html = '' +
+      '<div class="modal-head"><h3>运行日志</h3><button class="icon-btn" data-modal-close="1">✕</button></div>' +
+      '<div class="modal-body">' +
+        '<div class="log-meta" id="log-meta"></div>' +
+        '<pre class="log" id="log-pre">加载中…</pre>' +
+        '<div class="row end"><button class="btn" id="btn-log-refresh">刷新日志</button><button class="btn" data-modal-close="1">关闭</button></div>' +
+      '</div>';
+    openModal(html, true);
+    state.modal = "log";
+    const root = $("modal-root");
+    root.querySelectorAll("[data-modal-close]").forEach(function(el){ el.addEventListener("click", closeModal); });
+    async function refresh(){
+      try {
+        const res = await api("/api/runs/" + encodeURIComponent(runId));
+        const run = res.run;
+        const label = (PLATFORMS[run.platform] && PLATFORMS[run.platform].label) || run.platform;
+        root.querySelector("#log-meta").innerHTML =
+          '<span class="pill ' + esc(run.status) + '">' + esc(statusText(run.status)) + '</span>' +
+          '<b>' + esc(label) + '</b><span class="muted">' + esc(fmtTs(run.started_at)) + " · " + esc(triggerText(run.trigger)) +
+          (run.duration_ms != null ? " · " + esc(fmtDur(run.duration_ms)) : "") + '</span>' +
+          (run.finished_at ? '<span class="muted">结束于 ' + esc(fmtTs(run.finished_at)) + '</span>' : "");
+        root.querySelector("#log-pre").textContent = res.log || "（暂无日志）";
+      } catch (e) {
+        root.querySelector("#log-pre").textContent = "读取日志失败：" + e.message;
+      }
+    }
+    root.querySelector("#btn-log-refresh").addEventListener("click", refresh);
+    refresh();
+  }
+
+  // ------------------------------------------------------------ global click delegation
+  document.addEventListener("click", async function(ev){
+    const el = ev.target.closest("[data-act]");
+    if (!el) return;
+    const act = el.getAttribute("data-act");
+    if (act === "run"){
+      const p = el.getAttribute("data-p");
+      el.disabled = true;
+      try {
+        await api("/api/run/" + p, { method: "POST", body: {} });
+        toast("已触发 " + PLATFORMS[p].label + "，正在后台运行…");
+        await poll();
+      } catch (e) {
+        toast(e.message === "unauthorized" ? "请先登录" : e.message, "err");
+      } finally { el.disabled = false; }
+    } else if (act === "accounts"){
+      renderAccountsModal(el.getAttribute("data-p"));
+    } else if (act === "log"){
+      openLogModal(el.getAttribute("data-id"));
+    }
+  });
+
+  $("btn-run-all").addEventListener("click", async function(){
+    const btn = $("btn-run-all");
+    btn.disabled = true;
+    try {
+      const res = await api("/api/run-all", { method: "POST", body: {} });
+      const n = (res.runs || []).length;
+      let msg = "已触发 " + n + " 个平台";
+      if (res.skipped && res.skipped.length) msg += "（未配置跳过：" + res.skipped.join("、") + "）";
+      toast(msg);
+      await poll();
+    } catch (e) {
+      toast(e.message === "unauthorized" ? "请先登录" : e.message, "err");
+    } finally { btn.disabled = false; }
+  });
+
+  $("btn-settings").addEventListener("click", openSettingsModal);
+  $("btn-refresh").addEventListener("click", function(){ poll(); });
+
+  // ------------------------------------------------------------ boot
+  (async function boot(){
+    try {
+      await loadAll();
+      showApp();
+    } catch (e) {
+      if (e && e.unauthorized) showLogin();
+      else { showLogin(); }
+    }
+    setInterval(poll, 4000);
+  })();
+
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+# 环境变量（含面板密码）
+.env
+
+# Python 缓存
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# 运行时数据（数据卷内容，不应入库）
+data/
+*.log
+
+# 本地测试 / 编辑器
+.vscode/
+.idea/
+.DS_Store
+*.tgz
+*.zip

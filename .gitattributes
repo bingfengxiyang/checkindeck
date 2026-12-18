@@ -1,0 +1,5 @@
+# 文本文件统一 LF，避免 Windows 提交时 CRLF 混入导致 shell / Docker 构建异常
+* text=auto eol=lf
+
+# Windows 批处理脚本保持 CRLF
+*.cmd text eol=crlf
