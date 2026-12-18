@@ -98,7 +98,7 @@ checkindeck/
 
 ```bash
 # 1) 获取代码
-git clone https://github.com/huhaigang/checkindeck.git
+git clone https://github.com/bingfengxiyang/checkindeck.git
 cd checkindeck
 
 # 2) 配置环境变量（重点：改密码）
@@ -355,7 +355,7 @@ docker compose logs --tail=30
 ## 12. 从源码构建 / 目录说明
 
 ```bash
-git clone https://github.com/huhaigang/checkindeck.git
+git clone https://github.com/bingfengxiyang/checkindeck.git
 cd checkindeck
 cp .env.example .env && vi .env       # 设置 PANEL_PASSWORD
 docker compose up -d --build
