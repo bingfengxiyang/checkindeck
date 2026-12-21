@@ -249,17 +249,90 @@ def jwt_user(tok):
         return "?"
 
 
+def account_label(idx, acc):
+    """日志里的账号标识：优先手机号（phone 字段或 AT 内 preferred_username），取不到时退回 账号N。"""
+    phone = acc.get("phone") or jwt_user(acc.get("access_token", ""))
+    return phone if phone and phone != "?" else "账号%d" % idx
+
+
 def refresh_one(rt):
     """刷新单个RT，返回 (新AT, 新RT) 或 (None, 错误信息)"""
     s = requests.Session(); s.trust_env = False
     r = s.post(REFRESH_URL, json={}, timeout=20, verify=False,
                headers={"X-Refresh-Token": rt, "X-Auth-Refresh-Source": "plugin",
                         "Content-Type": "application/json"})
-    d = r.json()
+    try:
+        d = r.json()
+    except ValueError:
+        return None, "HTTP %s 非JSON响应" % r.status_code
+    if not isinstance(d, dict):
+        return None, "HTTP %s 响应格式异常" % r.status_code
     inner = d.get("data") or {}
     if d.get("code") == 0 and inner.get("accessToken"):
         return inner["accessToken"], inner.get("refreshToken") or rt
-    return None, str(d.get("msg", ""))[:120]
+    return None, str(d.get("msg") or ("HTTP %s" % r.status_code))[:120]
+
+
+def _jwt_exp(tok):
+    try:
+        pay = tok.split(".")[1]; pay += "=" * (4 - len(pay) % 4)
+        return int(json.loads(base64.urlsafe_b64decode(pay)).get("exp", 0))
+    except Exception:
+        return 0
+
+
+def renew_account_token(account, label):
+    """AT 返回 401 时用 wb_refresh_tokens.json 中的 RT 续期一次并落盘；失败抛出带原因的错误。"""
+    phone = account.get("phone") or ("" if str(label).startswith("账号") else str(label))
+    current = account.get("access_token", "")
+    store = {}
+    if os.path.exists(REFRESH_STORE):
+        try:
+            with open(REFRESH_STORE, encoding="utf-8") as stream:
+                loaded = json.load(stream)
+            if isinstance(loaded, dict):
+                store = loaded
+        except Exception:
+            store = {}
+    key = phone if isinstance(store.get(phone), dict) else None
+    if key is None and phone:
+        for candidate, entry in store.items():
+            if isinstance(entry, dict) and jwt_user(entry.get("access_token", "")) == phone:
+                key = candidate
+                break
+    if key is None and current:
+        for candidate, entry in store.items():
+            if isinstance(entry, dict) and entry.get("access_token") == current:
+                key = candidate
+                break
+    if key is None:
+        raise RuntimeError("本地 wb_refresh_tokens.json 中找不到该账号的 RT，请重新登录并导入账号")
+    entry = store[key]
+    # 其它进程或并发调用已经续期过：直接复用更新的 AT，避免重复轮换 RT。
+    stored_at = entry.get("access_token") or ""
+    if stored_at and stored_at != current and _jwt_exp(stored_at) > _jwt_exp(current):
+        return stored_at
+    rt = entry.get("refresh_token")
+    if not rt:
+        raise RuntimeError("本地没有该账号的 RT，请重新登录并导入账号")
+    at, nrt = refresh_one(rt)
+    if not at:
+        reason = " ".join(str(nrt).split())[:120] or "未知错误"
+        if "session revoked" in reason or "invalid_grant" in reason:
+            raise RuntimeError("RT 已失效（会话被服务端吊销），请重新登录 WorkBuddy 后重新导出导入账号")
+        raise RuntimeError("RT 续期失败：%s" % reason)
+    store[key] = {"refresh_token": nrt, "access_token": at,
+                  "updated": time.strftime("%Y-%m-%d %H:%M")}
+    save_refresh_store(store)
+    if os.path.exists(TOKEN_FILE):
+        try:
+            _rebuild_token_file(store)
+        except Exception:
+            pass
+    account["access_token"] = at
+    account["refresh_token"] = nrt
+    print("   🔄 [%s] AT 已失效，已用 RT 自动续期" % label, flush=True)
+    return at
 
 
 def refresh_all(verbose=True):
@@ -417,8 +490,26 @@ def load_accounts():
             pass
     if env:
         items = [x.strip() for x in env.replace("@", "\n").splitlines() if x.strip()]
-        return [{"note": "账号%d" % (i + 1), "access_token": t}
-                for i, t in enumerate(items)]
+        at_to_phone = {}
+        if os.path.exists(REFRESH_STORE):
+            try:
+                with open(REFRESH_STORE, encoding="utf-8") as stream:
+                    store = json.load(stream)
+                if isinstance(store, dict):
+                    for key, ent in store.items():
+                        if isinstance(ent, dict) and ent.get("access_token") and key and not str(key).startswith(("acct-", "env-")):
+                            at_to_phone[ent["access_token"]] = key
+            except Exception:
+                pass
+        accounts = []
+        for i, t in enumerate(items):
+            phone = jwt_user(t)
+            if phone in ("", "?"):
+                phone = at_to_phone.get(t, "")
+            accounts.append({"note": "账号%d" % (i + 1),
+                             "phone": "" if phone in ("", "?") else phone,
+                             "access_token": t})
+        return accounts
     print("未找到账号：请设置环境变量 WORKBUDDY_REFRESH_TOKEN（每行 手机号:AT:RT）")
     sys.exit(1)
 
@@ -1578,7 +1669,8 @@ def run_account(idx, acc, do_desktop):
     summary = {"idx": idx, "note": acc.get("note", ""), "credits": "", "usage": "", "growth": "",
                "done": 0, "total": 0, "rest": [], "level": "?", "energy": "?"}
 
-    tag = "账号%d" % idx
+    tag = account_label(idx, acc)
+    summary["phone"] = "" if tag.startswith("账号") else tag
     def log(m):
         ts = time.strftime("%H:%M:%S")
         line = "[%s][%s] %s" % (ts, tag, m)
@@ -1586,7 +1678,7 @@ def run_account(idx, acc, do_desktop):
         msgs.append(line)
 
     log("")
-    log("╭─ 👤 账号%d  %s" % (idx, acc.get("note", "")))
+    log("╭─ 👤 %s  %s" % (tag, acc.get("note", "")))
     # 查询
     credits, paid = queryCredits(s)
     usage = queryUsage(s)
@@ -1675,7 +1767,7 @@ def run_account_safely(idx, acc, do_desktop):
         response = getattr(exc, "response", None)
         if response is not None:
             error += " (HTTP %s)" % response.status_code
-        message = "账号%d 执行失败: %s" % (idx, error)
+        message = "%s 执行失败: %s" % (account_label(idx, acc), error)
         print(message, flush=True)
         return [message], {"idx": idx, "note": acc.get("note", ""), "error": error}
 
@@ -1702,7 +1794,7 @@ def build_summary(summaries):
         streak = sm.get("streak", "?")
         rest = sm.get("rest") or []
 
-        lines.append("┌─ 👤 账号%d  %s" % (idx, sm.get("note", "")[:16]))
+        lines.append("┌─ 👤 %s" % (sm.get("phone") or ("账号%d" % idx)))
         if sm.get("error"):
             lines.extend(["│ ❌ 执行失败: %s" % sm["error"], "└─────────────────────────", ""])
             continue
@@ -1746,20 +1838,36 @@ def send_notify(title, content):
 
 
 def run_credit_account(idx, acc, do_desktop=False, query_only=False):
+    label = account_label(idx, acc)
     def log(message):
         stamp = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M:%S")
-        print("[%s 北京时间][账号%d] %s" % (stamp, idx, message))
-    return credit_runtime.run_cycle(new_api(acc["access_token"]), idx, log, query_only)
+        print("[%s 北京时间][%s] %s" % (stamp, label, message), flush=True)
+    session = new_api(acc["access_token"])
+    session.wb_label = label
+    def renew():
+        return renew_account_token(acc, label)
+    session.wb_renew = renew
+    report = credit_runtime.run_cycle(session, idx, log, query_only)
+    report["phone"] = "" if label.startswith("账号") else label
+    return report
 
 
 def build_credit_summary(reports):
     lines = ["WorkBuddy 积分自动化报告（仅签到和领奖，不运行旧聊天任务）"]
     for report in reports:
-        lines.append("账号%d：运行前 %s → 运行后 %s；变化 %s；已确认奖励 %s%s" % (
-            report["account_index"], report["before"]["remaining"], report["after"]["remaining"],
+        who = report.get("phone") or ("账号%d" % report["account_index"])
+        lines.append("%s：运行前 %s → 运行后 %s；变化 %s；已确认奖励 %s%s" % (
+            who, report["before"]["remaining"], report["after"]["remaining"],
             report["delta"], report["confirmed_rewards"], "" if report["rewards_complete"] else "（金额未完整确认）"))
         for op in report["operations"]:
-            lines.append("  %s：%s，积分 %s" % (op["name"], op["status"], op.get("credits", "未知")))
+            line = "  %s：%s，积分 %s" % (op["name"], op["status"], op.get("credits", "未知"))
+            if op.get("error"):
+                line += "，错误 %s" % op["error"]
+                if op.get("detail"):
+                    line += "（%s）" % op["detail"]
+            elif op.get("note"):
+                line += "（%s）" % op["note"]
+            lines.append(line)
             for task in op.get("manual", []):
                 lines.append("  新/待适配任务：%s %s" % (task["task_code"], task["title"]))
         if report.get("partial"):
@@ -1792,7 +1900,16 @@ def main_credits():
         indexed = [indexed[args.only - 1]]
     if args.discover_tasks:
         for index, account in indexed:
-            tasks = credit_runtime.task_list(new_api(account["access_token"]))
+            label = account_label(index, account)
+            session = new_api(account["access_token"])
+            session.wb_label = label
+            session.wb_renew = lambda account=account, label=label: renew_account_token(account, label)
+            try:
+                tasks = credit_runtime.task_list(session)
+            except Exception as exc:
+                detail = " ".join(str(exc).split())[:160]
+                print("[%s] 获取任务列表失败: %s: %s" % (label, type(exc).__name__, detail), flush=True)
+                return 1
             print(json.dumps({"account_index": index, "tasks": [{"task_code": task["task_code"], "status": task["accept_status"], "title": str(task.get("title", ""))[:120]} for task in tasks]}, ensure_ascii=False))
         return 0
     reports = []
@@ -1802,8 +1919,16 @@ def main_credits():
         try:
             reports.append(run_credit_account(index, account, query_only=args.query))
         except Exception as exc:
-            missing = {"remaining": "未知", "packages": [], "error": type(exc).__name__}
-            reports.append({"account_index": index, "before": missing, "after": missing, "delta": "未知", "confirmed_rewards": "0", "rewards_complete": False, "operations": [{"name": "账号处理", "status": "failed", "credits": "未知"}], "ok": False, "partial": False, "failed_operations": ["账号处理"]})
+            label = account_label(index, account)
+            detail = " ".join(str(exc).split())[:160]
+            print("[%s] 账号处理失败: %s: %s" % (label, type(exc).__name__, detail), flush=True)
+            missing = {"remaining": "未知", "packages": [], "error": type(exc).__name__, "detail": detail}
+            reports.append({"account_index": index, "phone": "" if label.startswith("账号") else label,
+                            "before": missing, "after": missing, "delta": "未知", "confirmed_rewards": "0",
+                            "rewards_complete": False,
+                            "operations": [{"name": "账号处理", "status": "failed", "credits": "未知",
+                                            "error": type(exc).__name__, "detail": detail}],
+                            "ok": False, "partial": False, "failed_operations": ["账号处理"]})
     summary = build_credit_summary(reports)
     (Path(STATE_DIR) / "credit-report.json").write_text(json.dumps(reports, ensure_ascii=False, indent=2), encoding="utf-8")
     step_summary = os.environ.get("GITHUB_STEP_SUMMARY")

@@ -25,12 +25,48 @@ def display(value):
     return text.rstrip("0").rstrip(".") if "." in text else text
 
 
+class TokenExpired(RuntimeError):
+    """AT 已失效（HTTP 401），且无法通过 RT 自动续期。"""
+
+
+def _auth_error(session, detail):
+    label = getattr(session, "wb_label", "")
+    message = ("账号 %s " % label if label else "") + detail
+    session.wb_auth_error = message
+    return TokenExpired(message)
+
+
 def api(session, path, payload=None):
-    if payload is None:
-        response = session.get(BASE + path, timeout=25)
-    else:
-        response = session.post(BASE + path, json=payload, timeout=25)
-    result = response.json()
+    cached = getattr(session, "wb_auth_error", None)
+    if cached:
+        raise TokenExpired(cached)
+
+    def send():
+        if payload is None:
+            return session.get(BASE + path, timeout=25)
+        return session.post(BASE + path, json=payload, timeout=25)
+
+    response = send()
+    if response.status_code == 401:
+        renew = getattr(session, "wb_renew", None)
+        if not callable(renew):
+            raise _auth_error(session, "AT 已失效（HTTP 401），未提供 RT 自动续期，请重新登录并导入账号")
+        try:
+            new_token = renew()
+        except Exception as exc:
+            detail = " ".join(str(exc).split())[:160] or type(exc).__name__
+            raise _auth_error(session, "AT 已失效（HTTP 401），RT 自动续期失败：%s" % detail) from exc
+        if not isinstance(new_token, str) or not new_token:
+            raise _auth_error(session, "AT 已失效（HTTP 401），RT 自动续期未返回新 AT")
+        session.headers["Authorization"] = "Bearer " + new_token
+        response = send()
+        if response.status_code == 401:
+            raise _auth_error(session, "AT 已失效（HTTP 401），RT 自动续期后仍被拒绝，请重新登录并导入账号")
+    try:
+        result = response.json()
+    except ValueError as exc:
+        # 401/5xx 等网关错误页可能直接返回 HTML，明确报状态码而不是 JSONDecodeError。
+        raise RuntimeError("服务返回非 JSON 响应（HTTP %s）" % response.status_code) from exc
     if not isinstance(result, dict):
         raise ValueError("invalid response")
     # The service also uses HTTP 400/403/409 for expected business outcomes,
@@ -74,8 +110,9 @@ def balance(session):
             raise ValueError("missing or invalid remaining capacity")
         total = sum(remaining, Decimal(0))
         return {"at": datetime.now(BEIJING).isoformat(), "remaining": display(total), "packages": rows}
-    except Exception:
-        return {"at": datetime.now(BEIJING).isoformat(), "remaining": "未知", "packages": [], "error": "余额查询失败"}
+    except Exception as exc:
+        detail = " ".join(str(exc).split())[:160]
+        return {"at": datetime.now(BEIJING).isoformat(), "remaining": "未知", "packages": [], "error": "余额查询失败", "detail": detail}
 
 
 def task_list(session):

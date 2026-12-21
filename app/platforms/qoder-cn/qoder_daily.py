@@ -260,10 +260,10 @@ def main():
         if not STATE.exists():
             persist()
         failures = 0
-        for index, account in enumerate(state.values(), 1):
+        for index, (phone, account) in enumerate(state.items(), 1):
             print("::add-mask::" + account["access_token"])
             print("::add-mask::" + account["refresh_token"])
-            print(f"Account {index}/{len(state)}")
+            print(f"[{phone}] Account {index}/{len(state)}")
             try:
                 failures += not run_account(account, persist)
             except ApiError as exc:
