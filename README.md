@@ -203,8 +203,8 @@ bash verify.sh http://127.0.0.1:8787 '你的面板密码'
 #### <a id="a4-3-2"></a>后续配置：添加多个账号或更新令牌
 
 - **加账号**：再导出一个新的 `手机号:AT:RT`，粘贴导入时选择「追加 / 覆盖同账号」；
-- **更新令牌**：客户端重新登录后重新导出，粘贴导入会覆盖同账号的旧令牌；
-- **令牌失效**：日志出现 `invalid_grant / session revoked` 时，在客户端重新登录 → 重新导出 → 覆盖导入。
+- **更新令牌**：重新导出后粘贴覆盖同账号旧令牌即可。建议每个账号用**独立配置目录**单独打开客户端登录并导出（一个账号一个隔离窗口，导出后直接关闭窗口、不要点「退出登录」）；不要同时登录多个账号后切换账号，也不要把导出的会话继续留在某个客户端里使用，否则客户端的刷新/退出/切换会把旧会话吊销；
+- **令牌失效**：WorkBuddy 收到 HTTP 401 时会先用 RT 自动续期并重试一次；若续期也失败（日志显示 `RT 已失效（会话被服务端吊销）`），则按上面的独立登录方式重新登录 → 重新导出 → 覆盖导入。
 
 > 🔑 **只导出你自己拥有、已获授权使用的账号凭据。** 不要把输出发给他人或提交到 Git 仓库。脚本本身不联网、不修改客户端登录状态。
 
@@ -310,8 +310,8 @@ flowchart TD
 
 | 文件 | 改动 |
 | --- | --- |
-| `app/platforms/workbuddy/daily.py` | 状态目录支持 `DAILY_STATE_DIR`；`credit-report.json` 写到状态目录；`auto_refresh()` 仅在 AT 7 天内过期、距上次刷新超 10 天或无法解析 AT 时续期（避免轮换 RT 顶掉桌面端会话）；`session revoked` / `invalid_grant` 打印重新登录提示；退出码细化为 `0` / `2` / `1` |
-| `app/platforms/workbuddy/credit_runtime.py` | `travel()` 先查 `/buddy/visible`，未开通 Buddy 直接 `skipped`，不再调用 depart 被拒；`data()` 异常带业务 `code` / `msg`；`run_cycle()` 区分 `ok` 与 `partial` |
+| `app/platforms/workbuddy/daily.py` | 状态目录支持 `DAILY_STATE_DIR`；`credit-report.json` 写到状态目录；`auto_refresh()` 仅在 AT 7 天内过期、距上次刷新超 10 天或无法解析 AT 时续期（避免轮换 RT 顶掉桌面端会话）；收到 401 时用状态里的 RT 自动续期并重试一次（写回状态与 token 文件）；日志、摘要与报告优先显示账号手机号，取不到时退回 `账号N`；`refresh_one()` 对非 JSON 响应给出 HTTP 状态码；`session revoked` / `invalid_grant` 打印重新登录提示；退出码细化为 `0` / `2` / `1` |
+| `app/platforms/workbuddy/credit_runtime.py` | `travel()` 先查 `/buddy/visible`，未开通 Buddy 直接 `skipped`，不再调用 depart 被拒；`api()` 收到 401 抛出带账号手机号的 `TokenExpired`（不再 `JSONDecodeError`），通过会话回调用 RT 自动续期并重试一次，续期失败时给出明确原因且后续调用直接报错；非 401 的 HTML/非 JSON 响应明确报 HTTP 状态码；`data()` 异常带业务 `code` / `msg`；`run_cycle()` 区分 `ok` 与 `partial`；余额查询失败保留具体原因 |
 | `app/platforms/qoder-cn/qoder_daily.py` | `persist_state()` 去掉 git 提交 / 推送，只做本地原子写文件 |
 | `app/platforms/trae-cn/daily.py` | `_save()` 去掉 git 回写，只做本地原子写文件 |
 | `app/platforms/codearts/daily.py` | 未改动 |
@@ -466,7 +466,9 @@ docker compose logs --tail=30
 <details>
 <summary>日志出现 "invalid_grant: session revoked (http 401)"？</summary>
 
-该 RT 会话已被服务端吊销，与 Docker / 面板无关。在客户端重新登录 → 重新导出 → 覆盖导入。AT 距过期超过 7 天时面板不会主动续期。
+该 RT 会话已被服务端吊销，与 Docker / 面板无关。新版收到 401 会先明确打印 `[手机号] AT 已失效（HTTP 401）…`，并自动用 RT 续期重试一次；只有 RT 本身也被吊销时才会报 `RT 已失效（会话被服务端吊销）`。此时用**独立的空白配置目录**单独登录该账号一次，导出 `手机号:AT:RT` 后覆盖导入同手机号那一行即可。
+
+注意：导出后请关闭该隔离窗口并不要再打开它（不要点「退出登录」）；同一份会话若同时留在某个客户端里使用，客户端刷新令牌或退出时会把它吊销。同一账号的多条**独立登录**会话可以共存，不会互相顶掉。
 
 </details>
 
