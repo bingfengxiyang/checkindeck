@@ -173,6 +173,8 @@ bash verify.sh http://127.0.0.1:8787 '你的面板密码'
  [0] Exit
 ```
 
+> 🪟 **WorkBuddy 多账号 / 长期稳定续期专用**：如果面板与日常客户端共用同一份登录态，或在一个客户端里切换登录多个账号，旧会话会被客户端刷新 / 退出 / 切换吊销（日志报 `RT 已失效（会话被服务端吊销）`）。推荐使用 [`scripts/workbuddy-isolated/`](scripts/workbuddy-isolated/README.md) 的独立窗口工具：每个账号用全新的隔离配置目录单独登录并导出 `手机号:AT:RT`，导出后直接关闭该窗口（不要点“退出登录”），由面板独占这份会话。
+
 各平台前置要求：
 
 | 平台 | 前置要求 |
@@ -350,7 +352,8 @@ checkindeck/
 │   └── 05-log.png
 ├── scripts/
 │   ├── credentials-export.cmd  # Windows 凭据导出脚本（从客户端登录态解出 AT/RT）
-│   └── credential-export-ios.js # iOS / Scriptable 凭据配置脚本（手动输入 → 校验 → 生成 Secret）
+│   ├── credential-export-ios.js # iOS / Scriptable 凭据配置脚本（手动输入 → 校验 → 生成 Secret）
+│   └── workbuddy-isolated/     # WorkBuddy 独立窗口登录/导出工具（账号隔离，见其 README）
 └── app/
     ├── server.py               # FastAPI 路由 + 登录会话 + 调度器 + 补跑巡检
     ├── runner.py               # 构造环境变量 / 写读状态文件 / 执行脚本 / 日志脱敏
@@ -466,7 +469,7 @@ docker compose logs --tail=30
 <details>
 <summary>日志出现 "invalid_grant: session revoked (http 401)"？</summary>
 
-该 RT 会话已被服务端吊销，与 Docker / 面板无关。新版收到 401 会先明确打印 `[手机号] AT 已失效（HTTP 401）…`，并自动用 RT 续期重试一次；只有 RT 本身也被吊销时才会报 `RT 已失效（会话被服务端吊销）`。此时用**独立的空白配置目录**单独登录该账号一次，导出 `手机号:AT:RT` 后覆盖导入同手机号那一行即可。
+该 RT 会话已被服务端吊销，与 Docker / 面板无关。新版收到 401 会先明确打印 `[手机号] AT 已失效（HTTP 401）…`，并自动用 RT 续期重试一次；只有 RT 本身也被吊销时才会报 `RT 已失效（会话被服务端吊销）`。此时用**独立的空白配置目录**单独登录该账号一次，导出 `手机号:AT:RT` 后覆盖导入同手机号那一行即可；Windows 上可直接使用 [`scripts/workbuddy-isolated/`](scripts/workbuddy-isolated/README.md) 的独立窗口工具完成隔离登录和导出。
 
 注意：导出后请关闭该隔离窗口并不要再打开它（不要点「退出登录」）；同一份会话若同时留在某个客户端里使用，客户端刷新令牌或退出时会把它吊销。同一账号的多条**独立登录**会话可以共存，不会互相顶掉。
 
